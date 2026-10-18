@@ -515,6 +515,52 @@ def test_clicking_a_targeted_folder_releases_it(step, tmp_path):
     assert ecran._selected_folders() == set(), "le filtre devait se relâcher"
 
 
+def double_cliquer_dossier(ecran, item):
+    """Deux clics rapprochés, comme la main les fait.
+
+    ⚠️ **`QTest.mouseDClick` ne reproduit pas le geste** : il n'envoie que
+    l'événement de double-clic, là où une vraie souris envoie une pression, un
+    relâchement, le double-clic, puis un second relâchement. Mesuré le
+    2026-10-19 : avec lui, le test passait à côté de ce qu'il croyait vérifier.
+    On envoie donc les quatre événements.
+    """
+    from PySide6.QtCore import QEvent
+    from PySide6.QtCore import Qt as QtCore_Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    ecran._folders.scrollToItem(item)
+    point = ecran._folders.visualItemRect(item).center()
+    vue = ecran._folders.viewport()
+    for type_ in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                  QEvent.MouseButtonDblClick, QEvent.MouseButtonRelease):
+        QApplication.sendEvent(vue, QMouseEvent(
+            type_, point, vue.mapToGlobal(point), QtCore_Qt.LeftButton,
+            QtCore_Qt.LeftButton, QtCore_Qt.NoModifier))
+
+
+def test_two_quick_clicks_release_a_folder_like_two_slow_ones(step, tmp_path):
+    """⚠️ Signalé par l'utilisateur le 2026-10-19 : il fallait espacer les clics.
+
+    Un second clic rapide n'est pas une seconde pression, Qt envoie un
+    double-clic, et le geste naturel ne faisait donc rien.
+    """
+    ecran, session = step
+    charge(ecran, session, tmp_path, {"a1": ["x", "y"], "a2": ["z"]})
+    item = ecran._folder_items["a1"]
+
+    # Depuis un dossier non visé : la pression le vise, le double-clic le relâche.
+    double_cliquer_dossier(ecran, item)
+    assert ecran._selected_folders() == set()
+
+    # Depuis un dossier déjà visé : il est relâché aussi. Les deux chemins
+    # finissent au même endroit, et c'est la règle qu'on veut pouvoir dire en
+    # une phrase : un double-clic relâche.
+    choisir(ecran, "a1")
+    double_cliquer_dossier(ecran, item)
+    assert ecran._selected_folders() == set()
+
+
 def test_releasing_a_folder_leaves_the_keyboard_where_it_clicked(step, tmp_path):
     """⚠️ Le clic relâché ne passe pas par Qt, qui aurait posé l'élément
     courant : sans le poser nous-mêmes, la flèche du clavier repartirait d'où

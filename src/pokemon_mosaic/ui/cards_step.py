@@ -74,14 +74,34 @@ class FolderTree(QTreeWidget):
     """
 
     def mousePressEvent(self, event) -> None:
-        element = self.itemAt(event.position().toPoint())
-        relache = (event.button() == Qt.LeftButton
-                   and event.modifiers() == Qt.NoModifier
-                   and element is not None
-                   and element.isSelected())
-        if not relache:
+        if not self._relache(event):
             super().mousePressEvent(event)
-            return
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        """⚠️ **Un second clic rapide n'est pas une seconde pression.**
+
+        Qt envoie alors un double-clic, que l'override de la pression ne voit
+        jamais : relâcher un dossier demandait d'espacer les clics de l'ordre
+        d'une demi-seconde, l'intervalle de double-clic du système, et le geste
+        naturel ne faisait rien. Signalé par l'utilisateur le 2026-10-19.
+
+        **Un double-clic relâche**, quel que soit l'état de départ : sur un
+        dossier non visé, la pression le vise et le double-clic le relâche ;
+        sur un dossier déjà visé, la pression le relâche et le double-clic ne
+        trouve plus rien à retirer. Les deux chemins finissent au même endroit,
+        et c'est une règle qui se dit en une phrase.
+        """
+        if not self._relache(event):
+            super().mouseDoubleClickEvent(event)
+
+    def _relache(self, event) -> bool:
+        """Retire l'élément cliqué de la sélection, et dit si c'est fait."""
+        element = self.itemAt(event.position().toPoint())
+        if not (event.button() == Qt.LeftButton
+                and event.modifiers() == Qt.NoModifier
+                and element is not None
+                and element.isSelected()):
+            return False
         element.setSelected(False)
         # ⚠️ **L'élément reste le courant**, bien que désélectionné : sans
         # cela la flèche du clavier repartirait d'où le curseur se trouvait
@@ -90,6 +110,7 @@ class FolderTree(QTreeWidget):
         # mutation, une ligne `setFocus` ici ne changeait rien.
         self.setCurrentItem(element, 0, QItemSelectionModel.NoUpdate)
         event.accept()
+        return True
 
 
 class CardsStep(QWidget):
