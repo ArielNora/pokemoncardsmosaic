@@ -480,6 +480,97 @@ def choisir_serie(ecran, lettre):
     ecran._series_items[lettre].setSelected(True)
 
 
+def cliquer_dossier(ecran, item, modificateur=None):
+    """Un vrai clic sur une ligne de l'arbre, à travers Qt.
+
+    Par le viewport et à la position de l'élément : appeler la méthode
+    directement court-circuiterait justement ce qu'on vérifie, la façon dont
+    la vue traite un clic.
+    """
+    from PySide6.QtCore import Qt as QtCore_Qt
+    from PySide6.QtTest import QTest
+
+    ecran._folders.scrollToItem(item)
+    rectangle = ecran._folders.visualItemRect(item)
+    QTest.mouseClick(ecran._folders.viewport(), QtCore_Qt.LeftButton,
+                     modificateur or QtCore_Qt.NoModifier, rectangle.center())
+
+
+def test_clicking_a_targeted_folder_releases_it(step, tmp_path):
+    """⚠️ Demandé le 2026-10-19. En sélection étendue, Qt ramenait la sélection
+    au seul élément cliqué : viser une extension puis vouloir revenir à tout
+    obligeait à traverser la colonne jusqu'au bouton. Recliquer est le geste
+    qu'on tente d'abord, et sans sélection la galerie remontre tout."""
+    ecran, session = step
+    charge(ecran, session, tmp_path, {"a1": ["x", "y"], "a2": ["z"]})
+    item = ecran._folder_items["a1"]
+
+    cliquer_dossier(ecran, item)
+    assert item.isSelected()
+    assert ecran._selected_folders() == {"a1"}
+
+    cliquer_dossier(ecran, item)
+
+    assert not item.isSelected()
+    assert ecran._selected_folders() == set(), "le filtre devait se relâcher"
+
+
+def test_releasing_a_folder_leaves_the_keyboard_where_it_clicked(step, tmp_path):
+    """⚠️ Le clic relâché ne passe pas par Qt, qui aurait posé l'élément
+    courant : sans le poser nous-mêmes, la flèche du clavier repartirait d'où
+    le curseur se trouvait avant, ailleurs dans l'arbre."""
+    from PySide6.QtCore import QItemSelectionModel
+
+    ecran, session = step
+    charge(ecran, session, tmp_path, {"a1": ["x"], "a2": ["y"]})
+    choisir(ecran, "a1")
+    # Le courant est posé ailleurs, sans toucher à la sélection.
+    ecran._folders.setCurrentItem(ecran._folder_items["a2"], 0,
+                                  QItemSelectionModel.NoUpdate)
+
+    cliquer_dossier(ecran, ecran._folder_items["a1"])
+
+    assert ecran._folders.currentItem() is ecran._folder_items["a1"]
+
+
+def test_releasing_one_folder_leaves_the_others(step, tmp_path):
+    """La sélection multiple survit : on relâche celui qu'on clique, pas tout."""
+    ecran, session = step
+    charge(ecran, session, tmp_path, {"a1": ["x"], "a2": ["y"], "a3": ["z"]})
+    choisir(ecran, "a1", "a2")
+
+    cliquer_dossier(ecran, ecran._folder_items["a1"])
+
+    assert ecran._selected_folders() == {"a2"}
+
+
+def test_a_modified_click_keeps_qt_behaviour(step, tmp_path):
+    """⚠️ Avec une touche de modification, Qt fait déjà ce qu'il faut, et s'en
+    mêler casserait la sélection multiple.
+
+    C'est **la touche majuscule** qui départage les deux comportements : sur un
+    élément déjà visé, Qt resserre la plage jusqu'à lui, là où relâcher le
+    retirerait du milieu. Avec Contrôle, les deux font la même chose.
+    """
+    from PySide6.QtCore import Qt as QtCore_Qt
+
+    ecran, session = step
+    charge(ecran, session, tmp_path,
+           {"a1": ["x"], "a2": ["y"], "a3": ["z"]})
+    from PySide6.QtCore import QItemSelectionModel
+
+    choisir(ecran, "a1", "a2", "a3")
+    # L'ancre de la plage, posée sans défaire la sélection.
+    ecran._folders.setCurrentItem(ecran._folder_items["a1"], 0,
+                                  QItemSelectionModel.NoUpdate)
+
+    cliquer_dossier(ecran, ecran._folder_items["a2"],
+                    QtCore_Qt.ShiftModifier)
+
+    assert ecran._selected_folders() == {"a1", "a2"}, (
+        "la majuscule doit resserrer la plage, pas retirer l'élément cliqué")
+
+
 def test_the_extension_buttons_need_an_extension_selected(step, tmp_path):
     """Actifs sans sélection, ils ne faisaient rien : le clic partait dans le
     vide et l'utilisateur croyait à une panne."""

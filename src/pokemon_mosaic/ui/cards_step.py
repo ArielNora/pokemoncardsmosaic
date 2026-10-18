@@ -2,7 +2,7 @@
 
 import os
 
-from PySide6.QtCore import QEvent, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QEvent, QItemSelectionModel, QStandardPaths, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -52,6 +52,44 @@ def proposed_cards_dir() -> str:
     """
     base = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation)
     return os.path.join(base or os.path.expanduser("~"), APP_NAME, "cartes")
+
+
+class FolderTree(QTreeWidget):
+    """L'arbre des extensions, où **un clic sur un dossier déjà visé le relâche**.
+
+    Demandé par l'utilisateur le 2026-10-19. En sélection étendue, Qt ramène au
+    contraire la sélection au seul élément cliqué : viser une extension puis
+    vouloir revenir à tout obligeait à traverser la colonne jusqu'au bouton
+    « Afficher tous les dossiers ». Recliquer est le geste qu'on tente d'abord.
+
+    ⚠️ **Le clic simple seul.** Avec une touche de modification, Qt fait déjà ce
+    qu'il faut, ajouter, retirer ou étendre : s'en mêler casserait la sélection
+    multiple. Et l'élément reste le **courant** même désélectionné, sans quoi
+    le clavier repartirait du haut de l'arbre au clic suivant.
+
+    ⚠️ **Ce que cela coûte** : on ne peut plus *commencer* un glissement de
+    sélection sur un dossier déjà visé, puisque la pression le relâche au lieu
+    d'ouvrir le geste. Commencer sur un dossier non visé marche comme avant, et
+    la touche majuscule couvre le cas restant.
+    """
+
+    def mousePressEvent(self, event) -> None:
+        element = self.itemAt(event.position().toPoint())
+        relache = (event.button() == Qt.LeftButton
+                   and event.modifiers() == Qt.NoModifier
+                   and element is not None
+                   and element.isSelected())
+        if not relache:
+            super().mousePressEvent(event)
+            return
+        element.setSelected(False)
+        # ⚠️ **L'élément reste le courant**, bien que désélectionné : sans
+        # cela la flèche du clavier repartirait d'où le curseur se trouvait
+        # avant. Le focus, lui, n'a pas à être posé : Qt le donne à la vue en
+        # distribuant la pression, avant d'appeler cette méthode. Vérifié par
+        # mutation, une ligne `setFocus` ici ne changeait rien.
+        self.setCurrentItem(element, 0, QItemSelectionModel.NoUpdate)
+        event.accept()
 
 
 class CardsStep(QWidget):
@@ -120,7 +158,7 @@ class CardsStep(QWidget):
         # ainsi qu'on les cherche, par série d'abord, extension ensuite. Vingt
         # dossiers à plat obligeaient à lire chaque nom pour savoir où l'on en
         # était. Sélectionner une série vise toutes ses extensions.
-        self._folders = QTreeWidget()
+        self._folders = FolderTree()
         self._folders.setHeaderHidden(True)
         self._folders.setSelectionMode(QAbstractItemView.ExtendedSelection)
         # Au pixel et non par ligne entière : au trackpad, le mode par élément
